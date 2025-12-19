@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>數獨王</title>
+    <style>
+        :root {
+            --primary-color: #3b82f6;
+            --bg-color: #f3f4f6;
+            --board-bg: #ffffff;
+            --border-color: #9ca3af;
+            --highlight-color: #dbeafe;
+            --timer-color: #4b5563;
+            --error-color: #ef4444;
+            --hint-color: #9ca3af;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            position: relative;
+        }
+
+        h1 { margin: 0 0 5px 0; font-size: 1.8rem; color: #111; z-index: 2; }
+        
+        .status-bar {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 10px;
+            z-index: 2;
+        }
+
+        .status-pill {
+            font-family: 'Courier New', monospace;
+            font-size: 1.2rem;
+            color: var(--timer-color);
+            font-weight: bold;
+            background: #e5e7eb;
+            padding: 5px 15px;
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        #mistake-counter { color: var(--error-color); }
+
+        .controls {
+            margin-bottom: 15px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            z-index: 10;
+        }
+
+        select#difficulty-select {
+            padding: 9px;
+            font-size: 1rem;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            background-color: white;
+            color: #333;
+            outline: none;
+        }
+
+        button.action-btn {
+            padding: 10px 16px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            white-space: nowrap;
+        }
+        button.action-btn:active { background-color: #2563eb; }
+
+        .board-wrapper {
+            position: relative;
+            width: 90vw;
+            max-width: 400px;
+            aspect-ratio: 1;
+            margin-bottom: 0;
+            z-index: 2;
+        }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(9, 1fr);
+            width: 100%;
+            height: 100%;
+            background-color: var(--board-bg);
+            border: 2px solid #333;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        #start-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.98);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            border: 2px solid #333;
+        }
+
+        #start-btn {
+            padding: 15px 30px;
+            font-size: 1.5rem;
+            background-color: #10b981;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(16, 185, 129, 0.4);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        .cell {
+            border: 1px solid #e5e7eb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            user-select: none;
+            position: relative; /* 為了放置提示 */
+        }
+
+        /* 提示字樣式 (利用 CSS 偽元素顯示) */
+        .cell::after {
+            content: attr(data-hint);
+            position: absolute;
+            font-size: 0.6rem;
+            color: var(--hint-color);
+            top: 2px;
+            left: 2px;
+            right: 2px;
+            bottom: 2px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            word-break: break-all;
+            line-height: 1;
+            text-align: center;
+            opacity: 0.8;
+        }
+        
+        /* 當格子有填入正式數字時，隱藏提示 */
+        .cell.has-value::after { display: none; }
+
+        .cell:nth-child(3n) { border-right: 2px solid #333; }
+        .cell:nth-child(9n) { border-right: none; }
+        .cell:nth-child(n+19):nth-child(-n+27),
+        .cell:nth-child(n+46):nth-child(-n+54) {
+            border-bottom: 2px solid #333;
+        }
+
+        .cell.selected { background-color: var(--primary-color); color: white; }
+        /* 選取時，提示字變白色以免看不清楚 */
+        .cell.selected::after { color: rgba(255,255,255,0.7); }
+        
+        .cell.fixed { color: #111; background-color: #f3f4f6; }
+        .cell.wrong { color: var(--error-color); background-color: #fee2e2; animation: shake 0.3s; }
+
+        @keyframes shake {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(-2px); }
+            50% { transform: translateX(2px); }
+            75% { transform: translateX(-2px); }
+            100% { transform: translateX(0); }
+        }
+        
+        #numpad {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+            margin-top: 20px;
+            width: 90vw;
+            max-width: 400px;
+            transition: opacity 0.3s;
+            z-index: 2;
+        }
+        
+        #numpad.disabled { opacity: 0.3; pointer-events: none; }
+
+        .num-btn {
+            padding: 15px 0;
+            background-color: white;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            font-size: 1.3rem;
+            font-weight: 500;
+            text-align: center;
+            box-shadow: 0 2px 0 rgba(0,0,0,0.05);
+            cursor: pointer;
+            color: #374151;
+            transition: all 0.2s;
+        }
+
+        .num-btn:active { transform: translateY(2px); box-shadow: none; background-color: #f9fafb; }
+        .num-btn.clear { color: #dc2626; font-weight: bold; font-size: 1rem; line-height: 1.8; }
+
+        /* 完成的數字按鍵樣式 */
+        .num-btn.completed {
+            background-color: #e5e7eb;
+            color: #9ca3af;
+            border-color: #e5e7eb;
+            pointer-events: none; /* 禁止點擊 */
+            box-shadow: none;
+        }
+        
+        #loading { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.8); color: white; padding: 20px; border-radius: 10px; z-index: 100; }
+
+        /* 煙火 Canvas */
+        #fireworks {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* 讓點擊穿透 */
+            z-index: 1; /* 在背景層 */
+            display: none;
+        }
+
+        /* 勝利模態視窗 */
+        #victory-modal {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            text-align: center;
+            z-index: 100;
+            width: 80%;
+            max-width: 300px;
+            border: 2px solid #10b981;
+        }
+        #victory-modal h2 { margin-top: 0; color: #10b981; }
+        #victory-btn {
+            margin-top: 20px;
+            padding: 10px 20px;
+            background: #10b981;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.1rem;
+            cursor: pointer;
+        }
+
+    </style>
+</head>
+<body>
+
+    <canvas id="fireworks"></canvas>
+
+    <h1>極致數獨</h1>
+    
+    <div class="status-bar">
+        <div class="status-pill" id="timer">00:00</div>
+        <div class="status-pill" id="mistake-counter">錯誤: 0/5</div>
+    </div>
+    
+    <div class="controls">
+        <select id="difficulty-select">
+            <option value="easy">簡單</option>
+            <option value="medium" selected>中等</option>
+            <option value="hard">困難</option>
+        </select>
+        <button class="action-btn" onclick="confirmNewGame()">重來</button>
+    </div>
+
+    <div class="board-wrapper">
+        <div id="start-overlay">
+            <button id="start-btn" onclick="startGame()">▶ 開始遊戲</button>
+            <p style="margin-top: 10px; color: #666; font-size: 0.9rem;">錯誤 5 次即失敗</p>
+        </div>
+        <div id="board"></div>
+    </div>
+    
+    <div id="loading">生成題目中...</div>
+
+    <div id="numpad" class="disabled">
+        <div class="num-btn" id="btn-1" onclick="fillNumber(1)">1</div>
+        <div class="num-btn" id="btn-2" onclick="fillNumber(2)">2</div>
+        <div class="num-btn" id="btn-3" onclick="fillNumber(3)">3</div>
+        <div class="num-btn" id="btn-4" onclick="fillNumber(4)">4</div>
+        <div class="num-btn" id="btn-5" onclick="fillNumber(5)">5</div>
+        <div class="num-btn" id="btn-6" onclick="fillNumber(6)">6</div>
+        <div class="num-btn" id="btn-7" onclick="fillNumber(7)">7</div>
+        <div class="num-btn" id="btn-8" onclick="fillNumber(8)">8</div>
+        <div class="num-btn" id="btn-9" onclick="fillNumber(9)">9</div>
+        <div class="num-btn clear" onclick="fillNumber('')">清除</div>
+    </div>
+
+    <div id="victory-modal">
+        <h2>🎉 通關成功！</h2>
+        <p id="victory-time">時間: 00:00</p>
+        <p id="victory-diff">難度: 中等</p>
+        <button id="victory-btn" onclick="prepareNewGame()">再來一局</button>
+    </div>
+
+    <script>
+        let selectedCellIndex = null;
+        const boardElement = document.getElementById('board');
+        const loadingElement = document.getElementById('loading');
+        const timerElement = document.getElementById('timer');
+        const mistakeElement = document.getElementById('mistake-counter');
+        const difficultySelect = document.getElementById('difficulty-select');
+        const startOverlay = document.getElementById('start-overlay');
+        const numpad = document.getElementById('numpad');
+        const victoryModal = document.getElementById('victory-modal');
+        const fireworksCanvas = document.getElementById('fireworks');
+        
+        let solution = [];
+        let currentBoard = []; // 包含玩家目前填的正確數字
+        
+        let timerSeconds = 0;
+        let timerInterval = null;
+        let isGameRunning = false;
+        let mistakeCount = 0;
+        const MAX_MISTAKES = 5;
+
+        // --- 煙火特效邏輯 ---
+        let fireworksCtx = fireworksCanvas.getContext('2d');
+        let particles = [];
+        let animationId;
+
+        function resizeCanvas() {
+            fireworksCanvas.width = window.innerWidth;
+            fireworksCanvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function createParticle(x, y) {
+            const particleCount = 30;
+            for (let i = 0; i < particleCount; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 10,
+                    vy: (Math.random() - 0.5) * 10,
+                    alpha: 1,
+                    color: `hsl(${Math.random() * 360}, 50%, 50%)`
+                });
+            }
+        }
+
+        function updateFireworks() {
+            fireworksCtx.clearRect(0, 0, fireworksCanvas.width, fireworksCanvas.height);
+            particles.forEach((p, index) => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= 0.02;
+                fireworksCtx.globalAlpha = p.alpha;
+                fireworksCtx.fillStyle = p.color;
+                fireworksCtx.beginPath();
+                fireworksCtx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                fireworksCtx.fill();
+                if (p.alpha <= 0) particles.splice(index, 1);
+            });
+            if (particles.length > 0 || isGameRunning === false) { 
+                // 只要贏了就繼續跑
+                animationId = requestAnimationFrame(updateFireworks);
+            }
+        }
+
+        function startFireworks() {
+            fireworksCanvas.style.display = 'block';
+            
+            // 自動發射煙火
+            let launchInterval = setInterval(() => {
+                if(victoryModal.style.display === 'none') {
+                    clearInterval(launchInterval);
+                    return;
+                }
+                createParticle(
+                    Math.random() * fireworksCanvas.width, 
+                    Math.random() * fireworksCanvas.height / 2
+                );
+            }, 800);
+
+            updateFireworks();
+        }
+
+        function stopFireworks() {
+            fireworksCanvas.style.display = 'none';
+            cancelAnimationFrame(animationId);
+            particles = [];
+        }
+
+
+        // --- 計時器 ---
+        function runTimer() {
+            stopTimer();
+            timerSeconds = 0;
+            timerElement.innerText = "00:00";
+            timerInterval = setInterval(() => {
+                timerSeconds++;
+                const minutes = Math.floor(timerSeconds / 60).toString().padStart(2, '0');
+                const seconds = (timerSeconds % 60).toString().padStart(2, '0');
+                timerElement.innerText = `${minutes}:${seconds}`;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        // --- 遊戲狀態 ---
+
+        function prepareNewGame() {
+            stopTimer();
+            stopFireworks();
+            victoryModal.style.display = 'none';
+            timerElement.innerText = "00:00";
+            isGameRunning = false;
+            mistakeCount = 0;
+            updateMistakeUI();
+            
+            startOverlay.style.display = 'flex';
+            numpad.classList.add('disabled');
+            selectedCellIndex = null;
+
+            generateSudoku();
+            initBoard(); 
+            updateNumpadStatus(); // 初始化按鍵狀態
+        }
+
+        function startGame() {
+            startOverlay.style.display = 'none';
+            numpad.classList.remove('disabled');
+            isGameRunning = true;
+            runTimer();
+        }
+
+        function confirmNewGame() {
+            if(isGameRunning && !confirm("確定要放棄這局，開始新遊戲嗎？")) return;
+            loadingElement.style.display = 'block';
+            setTimeout(() => {
+                prepareNewGame();
+                loadingElement.style.display = 'none';
+            }, 10);
+        }
+        
+        function updateMistakeUI() {
+            mistakeElement.innerText = `錯誤: ${mistakeCount}/${MAX_MISTAKES}`;
+            mistakeElement.style.color = mistakeCount >= MAX_MISTAKES ? 'red' : '#ef4444';
+        }
+
+        // --- 數獨核心 ---
+        function generateSudoku() {
+            let board = Array(81).fill(0);
+            fillDiagonal(board);
+            solveSudoku(board);
+            solution = [...board];
+
+            let holes = 40;
+            const difficulty = difficultySelect.value;
+            if (difficulty === 'easy') holes = 30;
+            else if (difficulty === 'medium') holes = 40;
+            else if (difficulty === 'hard') holes = 50;
+
+            removeKDigits(board, holes);
+            currentBoard = [...board];
+        }
+        function fillDiagonal(board) { for (let i = 0; i < 9; i = i + 3) fillBox(board, i, i); }
+        function fillBox(board, row, col) {
+            let num;
+            for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) {
+                    do { num = Math.floor(Math.random() * 9) + 1; } while (!isSafeBox(board, row, col, num));
+                    board[(row + i) * 9 + (col + j)] = num;
+            }}
+        }
+        function isSafeBox(board, rowStart, colStart, num) {
+            for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) { if (board[(rowStart + i) * 9 + (colStart + j)] === num) return false; }}
+            return true;
+        }
+        function isSafe(board, row, col, num) {
+            for (let x = 0; x < 9; x++) if (board[row * 9 + x] === num) return false;
+            for (let x = 0; x < 9; x++) if (board[x * 9 + col] === num) return false;
+            let startRow = row - row % 3, startCol = col - col % 3;
+            for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) { if (board[(startRow + i) * 9 + (startCol + j)] === num) return false; }}
+            return true;
+        }
+        function solveSudoku(board) {
+            for (let i = 0; i < 81; i++) {
+                if (board[i] === 0) {
+                    let row = Math.floor(i / 9);
+                    let col = i % 9;
+                    for (let num = 1; num <= 9; num++) {
+                        if (isSafe(board, row, col, num)) {
+                            board[i] = num;
+                            if (solveSudoku(board)) return true;
+                            board[i] = 0;
+                        }
+                    }
+                    return false;
+                }
+            }
+            return true;
+        }
+        function removeKDigits(board, k) {
+            let count = k;
+            while (count > 0) {
+                let cellId = Math.floor(Math.random() * 81);
+                if (board[cellId] !== 0) { board[cellId] = 0; count--; }
+            }
+        }
+
+        // --- 介面操作 ---
+        function initBoard() {
+            boardElement.innerHTML = '';
+            for (let i = 0; i < 81; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('cell');
+                
+                if (currentBoard[i] !== 0) {
+                    cell.innerText = currentBoard[i];
+                    cell.classList.add('fixed');
+                    cell.classList.add('has-value');
+                } else {
+                    cell.onclick = () => selectCell(i);
+                }
+                
+                cell.id = `cell-${i}`;
+                boardElement.appendChild(cell);
+            }
+        }
+
+        // --- 功能 3: 提示系統 ---
+        function selectCell(index) {
+            if (!isGameRunning) return;
+            if (selectedCellIndex !== null) {
+                document.getElementById(`cell-${selectedCellIndex}`).classList.remove('selected');
+                // 移除舊的提示 (只在選取時顯示)
+                document.getElementById(`cell-${selectedCellIndex}`).removeAttribute('data-hint');
+            }
+            
+            selectedCellIndex = index;
+            const cell = document.getElementById(`cell-${index}`);
+            cell.classList.add('selected');
+            
+            // 計算可能的答案並顯示在格子上
+            if (currentBoard[index] === 0) {
+                const candidates = getCandidates(index);
+                // 用空格分隔顯示，如果太多可以換行，但在手機上空格最好
+                cell.setAttribute('data-hint', candidates.join(' '));
+            }
+        }
+
+        function getCandidates(index) {
+            let row = Math.floor(index / 9);
+            let col = index % 9;
+            let candidates = [];
+            
+            for (let num = 1; num <= 9; num++) {
+                if (isSafe(currentBoard, row, col, num)) {
+                    candidates.push(num);
+                }
+            }
+            return candidates;
+        }
+
+        // --- 功能 2: 按鍵反灰邏輯 ---
+        function updateNumpadStatus() {
+            // 統計目前盤面上每個數字的出現次數 (包含題目和玩家答對的)
+            let counts = Array(10).fill(0);
+            currentBoard.forEach(num => {
+                if (num >= 1 && num <= 9) counts[num]++;
+            });
+
+            // 檢查 1-9
+            for (let i = 1; i <= 9; i++) {
+                const btn = document.getElementById(`btn-${i}`);
+                if (counts[i] >= 9) {
+                    btn.classList.add('completed');
+                } else {
+                    btn.classList.remove('completed');
+                }
+            }
+        }
+
+        function fillNumber(num) {
+            if (!isGameRunning) return;
+            if (selectedCellIndex === null) return;
+            const cell = document.getElementById(`cell-${selectedCellIndex}`);
+            if (cell.classList.contains('fixed')) return;
+
+            if (num === '') {
+                cell.innerText = '';
+                cell.classList.remove('wrong');
+                cell.classList.remove('has-value');
+                currentBoard[selectedCellIndex] = 0;
+                // 重新顯示提示
+                const candidates = getCandidates(selectedCellIndex);
+                cell.setAttribute('data-hint', candidates.join(' '));
+                updateNumpadStatus();
+                return;
+            }
+
+            const correctNum = solution[selectedCellIndex];
+            
+            if (num == correctNum) {
+                // 答對
+                cell.innerText = num;
+                cell.classList.remove('wrong');
+                cell.classList.add('has-value'); // 隱藏提示字
+                cell.removeAttribute('data-hint');
+                
+                currentBoard[selectedCellIndex] = parseInt(num);
+                
+                updateNumpadStatus(); // 檢查該數字是否滿了
+                checkAutoWin();
+            } else {
+                // 答錯
+                cell.innerText = num;
+                cell.classList.add('wrong');
+                cell.removeAttribute('data-hint'); // 暫時隱藏提示
+                mistakeCount++;
+                updateMistakeUI();
+                
+                if (mistakeCount >= MAX_MISTAKES) {
+                    stopTimer();
+                    numpad.classList.add('disabled');
+                    setTimeout(() => {
+                        alert("💀 遊戲結束！\n你犯了太多錯誤，請重新開始。");
+                        prepareNewGame();
+                    }, 300);
+                }
+            }
+        }
+
+        function checkAutoWin() {
+            let isComplete = true;
+            for (let i = 0; i < 81; i++) {
+                if (currentBoard[i] === 0) {
+                    isComplete = false;
+                    break;
+                }
+            }
+
+            if (isComplete) {
+                stopTimer();
+                isGameRunning = false;
+                numpad.classList.add('disabled');
+                
+                // --- 功能 1: 勝利畫面與煙火 ---
+                document.getElementById('victory-time').innerText = `時間: ${timerElement.innerText}`;
+                document.getElementById('victory-diff').innerText = `難度: ${difficultySelect.options[difficultySelect.selectedIndex].text}`;
+                victoryModal.style.display = 'block';
+                startFireworks();
+            }
+        }
+
+        // 首次加載
+        prepareNewGame();
+
+    </script>
+</body>
+</html>
